@@ -1,0 +1,200 @@
+abstimmung.html
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>5er Ja/Nein Abstimmung</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 24px; }
+    .card { max-width: 520px; margin: 0 auto; padding: 18px; border: 1px solid #ddd; border-radius: 14px; }
+    h1 { font-size: 20px; margin: 0 0 10px; }
+    .muted { color: #666; font-size: 14px; }
+    .big { font-size: 18px; }
+    .row { display: flex; gap: 12px; margin-top: 16px; }
+    button { flex: 1; padding: 14px 12px; font-size: 18px; border-radius: 12px; border: 1px solid #ccc; cursor: pointer; }
+    button.primary { border-color: #111; }
+    .hidden { display:none; }
+    .divider { height: 1px; background: #eee; margin: 18px 0; }
+    .pill { display: inline-block; padding: 6px 10px; border: 1px solid #eee; border-radius: 999px; background: #fafafa; }
+    .admin { margin-top: 14px; }
+    input { width: 100%; padding: 10px; font-size: 16px; border-radius: 10px; border: 1px solid #ccc; }
+    .smallbtn { padding: 10px; font-size: 14px; flex: 0 0 auto; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Ja/Nein Abstimmung (5 Personen)</h1>
+    <div id="status" class="muted"></div>
+
+    <!-- Voting Screen -->
+    <div id="voteScreen">
+      <p class="big" id="promptText">Person <span id="personNo">1</span> von 5: Bitte abstimmen.</p>
+      <div class="row">
+        <button class="primary" id="yesBtn">✅ Ja</button>
+        <button id="noBtn">❌ Nein</button>
+      </div>
+      <div class="divider"></div>
+      <p class="muted">
+        Anonym: Es werden nur Zähler gespeichert (Ja/Nein/Anzahl), keine Zuordnung zu Personen.
+      </p>
+    </div>
+
+    <!-- Hand-over Screen -->
+    <div id="handoverScreen" class="hidden">
+      <p class="big">Danke! ✅</p>
+      <p>Bitte Handy an die nächste Person weitergeben.</p>
+      <div class="row">
+        <button class="primary" id="nextBtn">Weiter</button>
+      </div>
+    </div>
+
+    <!-- Result Screen -->
+    <div id="resultScreen" class="hidden">
+      <p class="big">Ergebnis (nach 5 Stimmen)</p>
+      <p>
+        <span class="pill">✅ Ja: <strong id="yesCount">0</strong></span>
+        <span class="pill">❌ Nein: <strong id="noCount">0</strong></span>
+      </p>
+      <p class="muted">Gesamt: <strong id="totalCount">0</strong>/5</p>
+
+      <div class="divider"></div>
+
+      <!-- Optionaler Admin-Reset mit Code -->
+      <details class="admin">
+        <summary class="muted">Admin</summary>
+        <p class="muted">Reset ist geschützt, damit nicht aus Versehen gelöscht wird.</p>
+        <input id="resetCode" placeholder="Reset-Code eingeben (z.B. 1234)" />
+        <div class="row">
+          <button class="smallbtn" id="resetBtn">Reset</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <script>
+    // ===== Einstellungen =====
+    const MAX = 5;
+    const RESET_CODE = "1234"; // <-- hier ändern
+    const STORAGE_KEY = "fiveVoteCounter_v1";
+
+    // ===== State: nur aggregierte Zähler, keine Einzelstimmen =====
+    function loadState() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return { yes: 0, no: 0, total: 0, phase: "vote" }; // phase: vote | handover | result
+      try {
+        const s = JSON.parse(raw);
+        // harte Validierung, um kaputte Werte zu vermeiden
+        return {
+          yes: Number.isInteger(s.yes) ? s.yes : 0,
+          no: Number.isInteger(s.no) ? s.no : 0,
+          total: Number.isInteger(s.total) ? s.total : 0,
+          phase: ["vote","handover","result"].includes(s.phase) ? s.phase : "vote"
+        };
+      } catch {
+        return { yes: 0, no: 0, total: 0, phase: "vote" };
+      }
+    }
+
+    function saveState(s) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    }
+
+    function resetState() {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+
+    // ===== UI =====
+    const statusEl = document.getElementById("status");
+    const voteScreen = document.getElementById("voteScreen");
+    const handoverScreen = document.getElementById("handoverScreen");
+    const resultScreen = document.getElementById("resultScreen");
+
+    const personNoEl = document.getElementById("personNo");
+    const yesBtn = document.getElementById("yesBtn");
+    const noBtn = document.getElementById("noBtn");
+    const nextBtn = document.getElementById("nextBtn");
+
+    const yesCountEl = document.getElementById("yesCount");
+    const noCountEl = document.getElementById("noCount");
+    const totalCountEl = document.getElementById("totalCount");
+
+    const resetBtn = document.getElementById("resetBtn");
+    const resetCodeEl = document.getElementById("resetCode");
+
+    function render() {
+      const s = loadState();
+
+      // Wenn schon 5 oder mehr, immer Ergebnis
+      if (s.total >= MAX) s.phase = "result";
+
+      // Statuszeile
+      statusEl.textContent = `Stimmen: ${s.total}/${MAX}`;
+
+      // Screens
+      voteScreen.classList.toggle("hidden", s.phase !== "vote");
+      handoverScreen.classList.toggle("hidden", s.phase !== "handover");
+      resultScreen.classList.toggle("hidden", s.phase !== "result");
+
+      // Person Nummer = nächste Stimme
+      const personNo = Math.min(s.total + 1, MAX);
+      personNoEl.textContent = personNo;
+
+      // Ergebnis
+      yesCountEl.textContent = s.yes;
+      noCountEl.textContent = s.no;
+      totalCountEl.textContent = s.total;
+
+      // Buttons sperren, wenn fertig
+      const done = s.total >= MAX;
+      yesBtn.disabled = done;
+      noBtn.disabled = done;
+    }
+
+    // ===== Events =====
+    function castVote(choice) {
+      const s = loadState();
+
+      if (s.total >= MAX) {
+        s.phase = "result";
+        saveState(s);
+        render();
+        return;
+      }
+
+      if (choice === "yes") s.yes += 1;
+      if (choice === "no") s.no += 1;
+      s.total += 1;
+
+      // Nach der Stimme: entweder Hand-over oder Ergebnis
+      s.phase = (s.total >= MAX) ? "result" : "handover";
+      saveState(s);
+      render();
+    }
+
+    yesBtn.addEventListener("click", () => castVote("yes"));
+    noBtn.addEventListener("click", () => castVote("no"));
+
+    nextBtn.addEventListener("click", () => {
+      const s = loadState();
+      if (s.total >= MAX) s.phase = "result";
+      else s.phase = "vote";
+      saveState(s);
+      render();
+    });
+
+    resetBtn.addEventListener("click", () => {
+      if (resetCodeEl.value.trim() !== RESET_CODE) {
+        alert("Falscher Reset-Code.");
+        return;
+      }
+      if (!confirm("Wirklich alles zurücksetzen?")) return;
+      resetState();
+      render();
+    });
+
+    // Initial render
+    render();
+  </script>
+</body>
+</html>
